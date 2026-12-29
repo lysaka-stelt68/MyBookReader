@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Book Reader Pro - TXT, MD, PDF, DOCX</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.4.21/mammoth.browser.min.js"></script>
+  <style>
+    body { margin: 0; padding: 0; overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #1a1410; }
+    #root { width: 100vw; height: 100vh; }
+    @import url('https://fonts.googleapis.com/css2?family=Crimson+Text:ital,wght@0,400;0,700;1,400&family=Playfair+Display:wght@700;900&display=swap');
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script>
+    if (typeof module === 'object') {
+      window.nodeModule = module;
+      module = undefined;
+    }
+    // Настройка за PDF.js работник
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+  </script>
+
+  <script src="https://unpkg.com/react@17/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@17/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <script type="text/babel">
+    const { useState, useRef, useEffect } = React;
+
+    function BookReader() {
+      const [books, setBooks] = useState(() => {
+        try {
+          const saved = localStorage.getItem('books');
+          return saved ? JSON.parse(saved) : [];
+        } catch (e) { return []; }
+      });
+
+      const [currentBook, setCurrentBook] = useState(null);
+      const [currentPage, setCurrentPage] = useState(0);
+      const [pages, setPages] = useState([]);
+      const [isLoading, setIsLoading] = useState(false);
+      const fileInputRef = useRef(null);
+
+      useEffect(() => {
+        localStorage.setItem('books', JSON.stringify(books));
+      }, [books]);
+
+      // Функция за четене на PDF
+      const readPDF = async (arrayBuffer) => {
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        let fullText = "";
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const content = await page.getTextContent();
+          const strings = content.items.map(item => item.str);
+          fullText += strings.join(" ") + "\n\n";
+        }
+        return fullText;
+      };
+
+      // Функция за четене на DOCX
+      const readDocx = async (arrayBuffer) => {
+        const result = await mammoth.extractRawText({ arrayBuffer: arrayBuffer });
+        return result.value;
+      };
+
+      const handleFileUpload = async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        setIsLoading(true);
+        const fileType = file.name.split('.').pop().toLowerCase();
+        const reader = new FileReader();
+
+        reader.onload = async (e) => {
+          try {
+            let content = "";
+            if (fileType === 'pdf') {
+              content = await readPDF(e.target.result);
+            } else if (fileType === 'docx') {
+              content = await readDocx(e.target.result);
+            } else {
+              // За TXT и MD четем като текст
+              const textReader = new FileReader();
+              textReader.onload = (te) => {
+                saveBook(file.name, te.target.result, fileType);
+              };
+              textReader.readAsText(file);
+              return;
+            }
+            saveBook(file.name, content, fileType);
+          } catch (err) {
+            alert("Грешка при четене на файла: " + err.message);
+            setIsLoading(false);
+          }
+        };
+
+        if (fileType === 'pdf' || fileType === 'docx') {
+          reader.readAsArrayBuffer(file);
+        } else {
+          reader.readAsText(file);
+        }
+      };
+
+      const saveBook = (fileName, content, type) => {
+        const newBook = {
+          id: Date.now(),
+          title: fileName.replace(/\.[^/.]+$/, ""),
+          content: content,
+          fileType: type,
+          uploadedAt: new Date().toISOString()
+        };
+        setBooks(prev => [...prev, newBook]);
+        setIsLoading(false);
+      };
+
+      const paginateText = (text, wordsPerPage = 250) => {
+        if (!text) return ["Няма съдържание"];
+        const words = text.split(/\s+/);
+        const pageArray = [];
+        for (let i = 0; i < words.length; i += wordsPerPage) {
+          pageArray.push(words.slice(i, i + wordsPerPage).join(' '));
+        }
+        return pageArray;
+      };
+
+      const openBook = (book) => {
+        setPages(paginateText(book.content));
+        setCurrentBook(book);
+        setCurrentPage(0);
+      };
+
+      if (!currentBook) {
+        return (
+          <div style={{ minHeight: '100vh', background: '#1a1410', color: '#f5f1e8', padding: '2rem', overflowY: 'auto' }}>
+            <div style={{ maxWidth: '1000px', margin: '0 auto', textAlign: 'center' }}>
+              <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: '3rem', color: '#d4a574' }}>МОЯТА БИБЛИОТЕКА</h1>
+			  <p>Автор Людмил Тончев</p>
+              <p>Поддържа: TXT, MD, PDF, DOCX</p>
+              
+              <button onClick={() => fileInputRef.current.click()} style={{
+                background: '#d4a574', border: 'none', padding: '1rem 2rem', borderRadius: '50px', 
+                cursor: 'pointer', fontWeight: 'bold', marginBottom: '2rem', fontSize: '1.1rem'
+              }}>
+                {isLoading ? "Обработка..." : "+ Добави книга"}
+              </button>
+              <input ref={fileInputRef} type="file" accept=".txt,.md,.pdf,.docx" onChange={handleFileUpload} style={{ display: 'none' }} />
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '20px' }}>
+                {books.map(book => (
+                  <div key={book.id} onClick={() => openBook(book)} style={{
+                    background: 'rgba(212, 165, 116, 0.1)', padding: '1.5rem', borderRadius: '15px', 
+                    border: '1px solid #d4a574', cursor: 'pointer', position: 'relative', textAlign: 'left'
+                  }}>
+                    <div style={{ position: 'absolute', top: '10px', right: '10px', fontSize: '0.7rem', background: '#d4a574', color: '#1a1410', padding: '2px 6px', borderRadius: '4px' }}>
+                      {book.fileType.toUpperCase()}
+                    </div>
+                    <h3 style={{ margin: '0 0 10px 0', fontSize: '1.2rem' }}>{book.title}</h3>
+                    <button onClick={(e) => { e.stopPropagation(); setBooks(books.filter(b => b.id !== book.id)); }} 
+                            style={{ background: 'transparent', color: '#ff4444', border: 'none', cursor: 'pointer', padding: 0 }}>Изтрий</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div style={{ height: '100vh', background: '#f5f1e8', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ padding: '10px 20px', background: '#1a1410', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <button onClick={() => setCurrentBook(null)} style={{ background: '#d4a574', border: 'none', padding: '8px 15px', borderRadius: '5px', cursor: 'pointer' }}>Библиотека</button>
+            <span style={{ fontWeight: 'bold' }}>{currentBook.title}</span>
+            <span>{currentPage + 1} / {pages.length}</span>
+          </div>
+
+          <div style={{ flex: 1, display: 'flex', position: 'relative', padding: '20px', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
+            <div onClick={() => currentPage > 0 && setCurrentPage(currentPage - 1)} 
+                 style={{ position: 'absolute', left: 0, width: '15%', height: '100%', cursor: 'pointer', zIndex: 10 }}></div>
+            <div onClick={() => currentPage < pages.length - 1 && setCurrentPage(currentPage + 1)} 
+                 style={{ position: 'absolute', right: 0, width: '15%', height: '100%', cursor: 'pointer', zIndex: 10 }}></div>
+            
+            <div style={{ 
+              maxWidth: '800px', width: '100%', height: '85vh', background: 'white', padding: '40px', 
+              boxShadow: '0 10px 30px rgba(0,0,0,0.1)', fontSize: '1.25rem', lineHeight: '1.8',
+              overflowY: 'auto', borderRadius: '4px', border: '1px solid #e8dcc8'
+            }}>
+              {pages[currentPage]}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.render(<BookReader />, document.getElementById('root'));
+  </script>
+</body>
+</html>

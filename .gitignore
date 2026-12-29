@@ -1,0 +1,33 @@
+# Зависимости
+node_modules/
+package-lock.json
+
+# Build файлове
+dist/
+out/
+build/
+
+# Electron builder
+.electron-builder.yml
+
+# Логове
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS файлове
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Временни файлове
+*.tmp
+*.temp
